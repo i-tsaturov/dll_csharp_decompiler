@@ -1,20 +1,21 @@
 #!/bin/bash
 
+ILSPYCMD="ilspycmd" # ILSpyCmd command (installed as a global tool)
 
-ILSPYCMD="ilspycmd" #(installed as a global tool)
 PROJECT_NAME="DecompiledProject" # Project name for csproj
 
 if [ $# -ne 2 ]; then
     echo "Usage: $0 <input_folder> <output_folder>"
-    echo "Example: ./decompile_dlls.sh /folder/to/decompile /output/folder"
+    echo "Example: ./decompile_dlls.sh /home/user/project /home/user/output/project"
     exit 1
 fi
 
 INPUT_FOLDER="$1"
 OUTPUT_FOLDER="$2"
+
 LOG_FILE="$OUTPUT_FOLDER/decompile_errors.log" # Error log file
-# Path to csproj file
-CSPROJ_FILE="$OUTPUT_FOLDER/$PROJECT_NAME.csproj"
+
+CSPROJ_FILE="$OUTPUT_FOLDER/$PROJECT_NAME.csproj" # Path to csproj file
 
 if ! command -v "$ILSPYCMD" &> /dev/null; then
     echo "Error: ilspycmd is not installed or not found. Make sure it's installed via 'dotnet tool install ilspycmd -g'"
@@ -34,12 +35,10 @@ fi
 mkdir -p "$OUTPUT_FOLDER"
 : > "$LOG_FILE"
 
-
 count=0 # Counter for processed DLLs
 skipped=0 # Counter for skipped DLLs
 
 find "$INPUT_FOLDER" -type f -name "*.dll" | while read -r dll; do
-    # Extract filename without extension
     dll_name=$(basename "$dll" .dll)
     
     rel_path="${dll#"$INPUT_FOLDER/"}"
@@ -47,7 +46,7 @@ find "$INPUT_FOLDER" -type f -name "*.dll" | while read -r dll; do
     
     target_dir="$OUTPUT_FOLDER/$rel_dir/$dll_name"
     mkdir -p "$target_dir"
-
+    
     if [ -d "$target_dir" ] && [ -n "$(find "$target_dir" -maxdepth 5 -name "*.cs" 2>/dev/null)" ]; then
         echo "Already decompiled: $dll (skipping)"
         ((skipped++))
@@ -56,28 +55,26 @@ find "$INPUT_FOLDER" -type f -name "*.dll" | while read -r dll; do
     
     echo "Decompiling $dll..."
     
-    temp_output="$OUTPUT_FOLDER/temp_$(basename "$dll")"  # Temporary folder for decompilation
+    temp_output="$OUTPUT_FOLDER/temp_$(basename "$dll")"
     
     $ILSPYCMD "$dll" -p -o "$temp_output" 2>> "$LOG_FILE"
     
-    # Check if temporary folder was created and contains .cs files
     if [ -d "$temp_output" ] && [ -n "$(find "$temp_output" -type f -name "*.cs")" ]; then
-        # Copy all .cs files to target folder, preserving namespace structure
         find "$temp_output" -type f -name "*.cs" | while read -r cs_file; do
-            # Calculate relative path of .cs file from temp_output
             cs_rel_path="${cs_file#"$temp_output/"}"
-            # Form target path preserving structure
             target_file="$target_dir/$cs_rel_path"
             target_file_dir=$(dirname "$target_file")
             mkdir -p "$target_file_dir"
             mv "$cs_file" "$target_file" 2>/dev/null
         done
-        
-        rm -rf "$temp_output"
         ((count++))
     else
         echo "Warning: Failed to decompile $dll (possibly not a .NET assembly or error. Check log: $LOG_FILE)"
+        cp "$dll" "$target_dir/$dll_name.dll"
+        echo "Copied native/undecompilable DLL: $dll to $target_dir/$dll_name.dll"
     fi
+    # Always remove temporary folder
+    rm -rf "$temp_output"
 done
 
 if [ $count -gt 0 ]; then
